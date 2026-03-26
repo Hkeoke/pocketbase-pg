@@ -80,8 +80,11 @@ func recordsList(e *core.RequestEvent) error {
 	searchProvider := search.NewProvider(fieldsResolver).Query(query)
 
 	// use rowid when available to minimize the need of a covering index with the "id" field
+	// Note: _rowid_ is SQLite-specific, PostgreSQL uses ctid or we can just use id
 	if !collection.IsView() {
-		searchProvider.CountCol("_rowid_")
+		// For PostgreSQL compatibility, use "id" instead of "_rowid_"
+		// TODO: Detect database type and use appropriate column (ctid for PostgreSQL, _rowid_ for SQLite)
+		searchProvider.CountCol("id")
 	}
 
 	records := []*core.Record{}

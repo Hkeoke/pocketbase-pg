@@ -1,0 +1,1 @@
+go build -o pocketbase-pb examples/base/main.go

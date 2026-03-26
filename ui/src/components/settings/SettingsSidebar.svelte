@@ -48,6 +48,15 @@
             <i class="ri-time-line" aria-hidden="true"></i>
             <span class="txt">Crons</span>
         </a>
+        <a
+            href="/settings/hooks"
+            class="sidebar-list-item"
+            use:active={{ path: "/settings/hooks/?.*" }}
+            use:link
+        >
+            <i class="ri-file-code-line" aria-hidden="true"></i>
+            <span class="txt">Hooks</span>
+        </a>
 
         {#if !$hideControls}
             <div class="sidebar-title">
