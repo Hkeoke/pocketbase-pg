@@ -220,7 +220,7 @@ func oldCanAssignUsername(txApp core.App, collection *core.Collection, username 
 		var expr dbx.Expression
 		if strings.EqualFold(index.Columns[0].Collate, "nocase") {
 			// case-insensitive search
-			expr = dbx.NewExp("username = {:username} COLLATE NOCASE", dbx.Params{"username": username})
+			expr = dbx.NewExp("LOWER(username) = LOWER({:username})", dbx.Params{"username": username})
 		} else {
 			expr = dbx.HashExp{"username": username}
 		}

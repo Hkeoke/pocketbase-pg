@@ -558,14 +558,22 @@ func (cv *collectionValidator) checkIndexes(value any) error {
 
 		// ensure that the index name is not used in another collection
 		var usedTblName string
-		_ = cv.app.ConcurrentDB().Select("tbl_name").
-			From("sqlite_master").
-			AndWhere(dbx.HashExp{"type": "index"}).
-			AndWhere(dbx.NewExp("LOWER([[tbl_name]])!=LOWER({:oldName})", dbx.Params{"oldName": cv.original.Name})).
-			AndWhere(dbx.NewExp("LOWER([[tbl_name]])!=LOWER({:newName})", dbx.Params{"newName": cv.new.Name})).
-			AndWhere(dbx.NewExp("LOWER([[name]])=LOWER({:indexName})", dbx.Params{"indexName": parsed.IndexName})).
-			Limit(1).
-			Row(&usedTblName)
+		_ = cv.app.ConcurrentDB().NewQuery(`
+			SELECT c.relname AS tbl_name
+			FROM pg_class i
+			JOIN pg_index ix ON i.oid = ix.indexrelid
+			JOIN pg_class c ON c.oid = ix.indrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = 'public'
+			AND LOWER(c.relname) != LOWER({:oldName})
+			AND LOWER(c.relname) != LOWER({:newName})
+			AND LOWER(i.relname) = LOWER({:indexName})
+			LIMIT 1
+		`).Bind(dbx.Params{
+			"oldName":   cv.original.Name,
+			"newName":   cv.new.Name,
+			"indexName": parsed.IndexName,
+		}).Row(&usedTblName)
 		if usedTblName != "" {
 			return validation.Errors{
 				strconv.Itoa(i): validation.NewError(

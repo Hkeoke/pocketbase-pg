@@ -9,16 +9,16 @@ func init() {
 		Up: func(txApp core.App) error {
 			_, execErr := txApp.AuxDB().NewQuery(`
 				CREATE TABLE IF NOT EXISTS {{_logs}} (
-					[[id]]      TEXT PRIMARY KEY DEFAULT ('r'||lower(hex(randomblob(7)))) NOT NULL,
+					[[id]]      TEXT PRIMARY KEY DEFAULT (substr(replace(gen_random_uuid()::text, '-', ''), 1, 15)) NOT NULL,
 					[[level]]   INTEGER DEFAULT 0 NOT NULL,
-					[[message]] TEXT DEFAULT "" NOT NULL,
-					[[data]]    JSON DEFAULT "{}" NOT NULL,
-					[[created]] TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%fZ')) NOT NULL
+					[[message]] TEXT DEFAULT '' NOT NULL,
+					[[data]]    JSON DEFAULT '{}' NOT NULL,
+					[[created]] TEXT DEFAULT (to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.MS') || 'Z') NOT NULL
 				);
 
 				CREATE INDEX IF NOT EXISTS idx_logs_level on {{_logs}} ([[level]]);
 				CREATE INDEX IF NOT EXISTS idx_logs_message on {{_logs}} ([[message]]);
-				CREATE INDEX IF NOT EXISTS idx_logs_created_hour on {{_logs}} (strftime('%Y-%m-%d %H:00:00', [[created]]));
+				CREATE INDEX IF NOT EXISTS idx_logs_created_hour on {{_logs}} ((substr([[created]], 1, 13) || ':00:00'));
 			`).Execute()
 
 			return execErr

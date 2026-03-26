@@ -1172,9 +1172,11 @@ func (app *BaseApp) OnBatchRequest() *hook.Hook[*BatchRequestEvent] {
 // -------------------------------------------------------------------
 
 func (app *BaseApp) initDataDB() error {
-	dbPath := filepath.Join(app.DataDir(), "data.db")
+	// For PostgreSQL, we use the DataDir as the connection DSN
+	// or construct one from settings.
+	dbDSN := app.getPostgresDSN()
 
-	concurrentDB, err := app.config.DBConnect(dbPath)
+	concurrentDB, err := app.config.DBConnect(dbDSN)
 	if err != nil {
 		return err
 	}
@@ -1182,7 +1184,7 @@ func (app *BaseApp) initDataDB() error {
 	concurrentDB.DB().SetMaxIdleConns(app.config.DataMaxIdleConns)
 	concurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
 
-	nonconcurrentDB, err := app.config.DBConnect(dbPath)
+	nonconcurrentDB, err := app.config.DBConnect(dbDSN)
 	if err != nil {
 		return err
 	}
@@ -1232,11 +1234,11 @@ func normalizeSQLLog(sql string) string {
 }
 
 func (app *BaseApp) initAuxDB() error {
-	// note: renamed to "auxiliary" because "aux" is a reserved Windows filename
-	// (see https://github.com/pocketbase/pocketbase/issues/5607)
-	dbPath := filepath.Join(app.DataDir(), "auxiliary.db")
+	// For PostgreSQL, the auxiliary DB uses the same connection DSN
+	// (same database, same schema).
+	dbDSN := app.getPostgresDSN()
 
-	concurrentDB, err := app.config.DBConnect(dbPath)
+	concurrentDB, err := app.config.DBConnect(dbDSN)
 	if err != nil {
 		return err
 	}
@@ -1244,7 +1246,7 @@ func (app *BaseApp) initAuxDB() error {
 	concurrentDB.DB().SetMaxIdleConns(app.config.AuxMaxIdleConns)
 	concurrentDB.DB().SetConnMaxIdleTime(3 * time.Minute)
 
-	nonconcurrentDB, err := app.config.DBConnect(dbPath)
+	nonconcurrentDB, err := app.config.DBConnect(dbDSN)
 	if err != nil {
 		return err
 	}
@@ -1256,6 +1258,20 @@ func (app *BaseApp) initAuxDB() error {
 	app.auxNonconcurrentDB = nonconcurrentDB
 
 	return nil
+}
+
+// getPostgresDSN returns the PostgreSQL DSN connection string.
+// It reads from the PB_POSTGRES_DSN environment variable,
+// or falls back to constructing one from the DataDir.
+func (app *BaseApp) getPostgresDSN() string {
+	dsn := os.Getenv("PB_POSTGRES_DSN")
+	if dsn != "" {
+		return dsn
+	}
+
+	// Fallback: use DataDir as a hint for the database name
+	// Default connection for local development
+	return "host=127.0.0.1 port=5432 user=pocketbase password=pocketbase dbname=pocketbase sslmode=disable"
 }
 
 // @todo remove after refactoring the FilesManager interface
@@ -1357,19 +1373,15 @@ func (app *BaseApp) registerBaseHooks() {
 	})
 
 	app.Cron().Add("__pbDBOptimize__", "0 0 * * *", func() {
-		_, execErr := app.NonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute()
+		// PostgreSQL: run ANALYZE instead of SQLite PRAGMAs
+		_, execErr := app.NonconcurrentDB().NewQuery("ANALYZE").Execute()
 		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA wal_checkpoint for the main DB", slog.String("error", execErr.Error()))
+			app.Logger().Warn("Failed to run periodic ANALYZE for the main DB", slog.String("error", execErr.Error()))
 		}
 
-		_, execErr = app.AuxNonconcurrentDB().NewQuery("PRAGMA wal_checkpoint(TRUNCATE)").Execute()
+		_, execErr = app.AuxNonconcurrentDB().NewQuery("ANALYZE").Execute()
 		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA wal_checkpoint for the auxiliary DB", slog.String("error", execErr.Error()))
-		}
-
-		_, execErr = app.NonconcurrentDB().NewQuery("PRAGMA optimize").Execute()
-		if execErr != nil {
-			app.Logger().Warn("Failed to run periodic PRAGMA optimize", slog.String("error", execErr.Error()))
+			app.Logger().Warn("Failed to run periodic ANALYZE for the auxiliary DB", slog.String("error", execErr.Error()))
 		}
 	})
 

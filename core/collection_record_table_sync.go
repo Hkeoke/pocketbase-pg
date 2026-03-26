@@ -142,11 +142,10 @@ func (app *BaseApp) SyncRecordTableSchema(newCollection *Collection, oldCollecti
 		return txErr
 	}
 
-	// run optimize per the SQLite recommendations
-	// (https://www.sqlite.org/pragma.html#pragma_optimize)
-	_, optimizeErr := app.NonconcurrentDB().NewQuery("PRAGMA optimize").Execute()
+	// run ANALYZE per PostgreSQL best practices
+	_, optimizeErr := app.NonconcurrentDB().NewQuery("ANALYZE").Execute()
 	if optimizeErr != nil {
-		app.Logger().Warn("Failed to run PRAGMA optimize after record table sync", slog.String("error", optimizeErr.Error()))
+		app.Logger().Warn("Failed to run ANALYZE after record table sync", slog.String("error", optimizeErr.Error()))
 	}
 
 	return nil
@@ -182,16 +181,15 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 			// -------------------------------------------------------
 
 			// temporary drop all views to prevent reference errors during the columns renaming
-			// (this is used as an "alternative" to the writable_schema PRAGMA)
 			views := []struct {
 				Name string `db:"name"`
 				SQL  string `db:"sql"`
 			}{}
-			err := txApp.DB().Select("name", "sql").
-				From("sqlite_master").
-				AndWhere(dbx.NewExp("sql is not null")).
-				AndWhere(dbx.HashExp{"type": "view"}).
-				All(&views)
+			err := txApp.DB().NewQuery(`
+				SELECT table_name AS name, view_definition AS sql
+				FROM information_schema.views
+				WHERE table_schema = 'public'
+			`).All(&views)
 			if err != nil {
 				return err
 			}
@@ -228,16 +226,15 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 								THEN '[]'
 								ELSE (
 									CASE
-										WHEN json_valid([[%s]]) AND json_type([[%s]]) == 'array'
+										WHEN jsonb_typeof([[%s]]::jsonb) = 'array'
 										THEN [[%s]]
-										ELSE json_array([[%s]])
+										ELSE jsonb_build_array([[%s]])::text
 									END
 								)
 							END
 						)`,
 					newCollection.Name,
 					originalName,
-					oldTempName,
 					oldTempName,
 					oldTempName,
 					oldTempName,
@@ -255,8 +252,8 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 							THEN ''
 							ELSE (
 								CASE
-									WHEN json_valid([[%s]]) AND json_type([[%s]]) == 'array'
-									THEN COALESCE(json_extract([[%s]], '$[#-1]'), '')
+									WHEN jsonb_typeof([[%s]]::jsonb) = 'array'
+									THEN COALESCE(([[%s]]::jsonb->-1)::text, '')
 									ELSE [[%s]]
 								END
 							)
@@ -264,7 +261,6 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 					)`,
 					newCollection.Name,
 					originalName,
-					oldTempName,
 					oldTempName,
 					oldTempName,
 					oldTempName,
@@ -286,7 +282,7 @@ func normalizeSingleVsMultipleFieldChanges(app App, newCollection *Collection, o
 
 			// restore views
 			for _, view := range views {
-				_, err = txApp.DB().NewQuery(view.SQL).Execute()
+				_, err = txApp.DB().NewQuery("CREATE VIEW " + view.Name + " AS " + view.SQL).Execute()
 				if err != nil {
 					return err
 				}

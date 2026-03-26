@@ -129,6 +129,11 @@ func Register(app core.App, config Config) error {
 		p.config.HooksDir = filepath.Join(app.DataDir(), "../pb_hooks")
 	}
 
+	// Ensure the hooks directory always exists so the watcher doesn't fail silently
+	if err := os.MkdirAll(p.config.HooksDir, os.ModePerm); err != nil {
+		fmt.Printf("Warning: failed to create pb_hooks directory: %v\n", err)
+	}
+
 	if p.config.MigrationsDir == "" {
 		p.config.MigrationsDir = filepath.Join(app.DataDir(), "../pb_migrations")
 	}

@@ -18,3 +18,14 @@ CHANGELOG.html
 CHANGELOG_16_22.html
 CHANGELOG_8_15.html
 LICENSE.html
+
+# Archivos y carpetas generadas al ejecutar el servidor
+pb_data/
+pb_hooks/
+pb_migrations/
+.env
+
+# Archivos binarios ejecutables compilados de Go
+pb_test
+pocketbase
+
